@@ -5,20 +5,44 @@ export interface Env {
     OPEN_WEBUI_API_KEY: string;
     JWT_SECRET: string;
     ALLOWED_MODEL: string;
+    ALLOWED_ORIGINS: string;
 }
 
 export default {
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
         const url = new URL(request.url);
 
+        // Helper function to get CORS headers
+        const getCorsHeaders = (requestOrigin: string | null): Record<string, string> => {
+            const allowedOrigins = env.ALLOWED_ORIGINS === '*'
+                ? ['*']
+                : env.ALLOWED_ORIGINS.split(',').map(o => o.trim());
+
+            let allowOrigin = '*';
+
+            if (allowedOrigins[0] !== '*' && requestOrigin) {
+                // Check if the request origin is in the allowed list
+                if (allowedOrigins.includes(requestOrigin)) {
+                    allowOrigin = requestOrigin;
+                } else {
+                    // Origin not allowed
+                    allowOrigin = allowedOrigins[0]; // Default to first allowed origin
+                }
+            }
+
+            return {
+                'Access-Control-Allow-Origin': allowOrigin,
+                'Access-Control-Allow-Methods': 'POST, OPTIONS',
+                'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            };
+        };
+
+        const requestOrigin = request.headers.get('Origin');
+
         // 1. Handle CORS Preflight
         if (request.method === 'OPTIONS') {
             return new Response(null, {
-                headers: {
-                    'Access-Control-Allow-Origin': '*', // We will tighten this later
-                    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-                    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-                },
+                headers: getCorsHeaders(requestOrigin),
             });
         }
 
@@ -69,7 +93,10 @@ export default {
 
         // 6. Return response with CORS headers
         const responseHeaders = new Headers(owuiResponse.headers);
-        responseHeaders.set('Access-Control-Allow-Origin', '*'); // Tighter restricted later
+        const corsHeaders = getCorsHeaders(requestOrigin);
+        Object.entries(corsHeaders).forEach(([key, value]) => {
+            responseHeaders.set(key, value);
+        });
 
         return new Response(owuiResponse.body, {
             status: owuiResponse.status,

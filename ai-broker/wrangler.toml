@@ -4,7 +4,9 @@ compatibility_date = "2024-02-06"
 
 [vars]
 OPEN_WEBUI_URL = "https://argo.oncornerstone.app"
-ALLOWED_MODEL = "gpt-4o"
+ALLOWED_MODEL = "talos"
+# Comma-separated list of allowed origins (or "*" for all)
+ALLOWED_ORIGINS = "https://cornerstone.inc,https://rahb-website-wordpress.ind.ninja"
 
 # JWT_SECRET should be set via `wrangler secret put JWT_SECRET`
 # OPEN_WEBUI_API_KEY should be set via `wrangler secret put OPEN_WEBUI_API_KEY`

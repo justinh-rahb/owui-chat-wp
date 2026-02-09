@@ -9,8 +9,8 @@
 if (!defined('ABSPATH')) exit;
 
 class Secure_AI_Chat {
-    private $shared_secret = 'CHANGE_ME_IN_PRODUCTION'; // Should match CF Worker JWT_SECRET
-    private $worker_url = 'https://ai-broker.YOUR_SUBDOMAIN.workers.dev'; // Update this
+    private $shared_secret = ''; // Use a strong, random secret key
+    private $worker_url = 'https://ai-broker.oncornerstone.workers.dev'; // Use actual URL from step 2
 
     public function __construct() {
         add_action('wp_enqueue_scripts', [$this, 'enqueue_assets']);

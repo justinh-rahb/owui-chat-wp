@@ -9,13 +9,13 @@
 .chat-bubble {
     width: 60px;
     height: 60px;
-    background: linear-gradient(135deg, #6e8efb, #a777e3);
+    background: linear-gradient(135deg, #123C63, #1a5280);
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+    box-shadow: 0 4px 15px rgba(18, 60, 99, 0.3);
     transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
@@ -51,9 +51,30 @@
 
 .chat-header {
     padding: 20px;
-    background: linear-gradient(135deg, #6e8efb, #a777e3);
+    background: linear-gradient(135deg, #123C63, #1a5280);
     color: white;
     font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.clear-chat {
+    background: rgba(255, 255, 255, 0.2);
+    border: none;
+    color: white;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s;
+}
+
+.clear-chat:hover {
+    background: rgba(255, 255, 255, 0.3);
 }
 
 .chat-messages {
@@ -75,7 +96,7 @@
 
 .message.user {
     align-self: flex-end;
-    background: #6e8efb;
+    background: #123C63;
     color: white;
     border-bottom-right-radius: 2px;
 }
@@ -104,7 +125,7 @@
 }
 
 .chat-send {
-    background: #6e8efb;
+    background: #123C63;
     color: white;
     border: none;
     border-radius: 50%;
@@ -114,4 +135,43 @@
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+/* Loading indicator */
+.message.loading {
+    background: #f0f2f5;
+    padding: 15px;
+}
+
+.typing-indicator {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+
+.typing-indicator span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #90949c;
+    animation: typing 1.4s infinite;
+}
+
+.typing-indicator span:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+.typing-indicator span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes typing {
+    0%, 60%, 100% {
+        transform: translateY(0);
+        opacity: 0.7;
+    }
+    30% {
+        transform: translateY(-10px);
+        opacity: 1;
+    }
 }
