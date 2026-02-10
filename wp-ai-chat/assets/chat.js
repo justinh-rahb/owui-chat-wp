@@ -27,19 +27,7 @@
         }
     }
 
-    // Load thread ID from localStorage
-    function loadThreadId() {
-        try {
-            const saved = localStorage.getItem(THREAD_STORAGE_KEY);
-            if (saved) {
-                currentThreadId = saved;
-            }
-        } catch (e) {
-            console.warn('Failed to load thread ID:', e);
-        }
-    }
-
-    // Save thread ID to localStorage
+    // Save thread ID to localStorage (as backup/cache)
     function saveThreadId(threadId) {
         try {
             currentThreadId = threadId;
@@ -52,8 +40,10 @@
     // Clear thread ID
     function clearThreadId() {
         currentThreadId = null;
+        conversationHistory = [];
         try {
             localStorage.removeItem(THREAD_STORAGE_KEY);
+            localStorage.removeItem(STORAGE_KEY);
         } catch (e) {
             console.warn('Failed to clear thread ID:', e);
         }
@@ -65,6 +55,64 @@
         });
         const data = await response.json();
         jwtToken = data.token;
+    }
+
+    // Fetch recent threads from server
+    async function loadRecentThreads() {
+        if (!jwtToken) await fetchToken();
+
+        try {
+            const response = await fetch(SETTINGS.apiUrl + '/api/chats', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                console.warn('Failed to load recent threads:', response.status);
+                return null;
+            }
+
+            const threads = await response.json();
+
+            // Return most recent thread (first in array, sorted by updated_at)
+            if (threads && threads.length > 0) {
+                return threads[0];
+            }
+
+            return null;
+        } catch (error) {
+            console.warn('Error loading recent threads:', error);
+            return null;
+        }
+    }
+
+    // Load thread details from server
+    async function loadThread(threadId) {
+        if (!jwtToken) await fetchToken();
+
+        try {
+            const response = await fetch(`${SETTINGS.apiUrl}/api/chats/${threadId}`, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                console.warn('Failed to load thread:', response.status);
+                return null;
+            }
+
+            const thread = await response.json();
+            return thread;
+        } catch (error) {
+            console.warn('Error loading thread:', error);
+            return null;
+        }
     }
 
     // Ensure thread exists before sending message
@@ -148,26 +196,41 @@
         const messages = document.getElementById('chat-messages');
         const clearBtn = document.getElementById('clear-chat');
 
-        // Load conversation history and thread ID
-        loadHistory();
-        loadThreadId();
-        conversationHistory.forEach(msg => {
-            addMessageToUI(msg.content, msg.role);
-        });
-
-        bubble.addEventListener('click', () => {
+        bubble.addEventListener('click', async () => {
             chatWindow.classList.toggle('open');
-            if (chatWindow.classList.contains('open') && !jwtToken) {
-                fetchToken();
+
+            // On first open, load recent thread from server
+            if (chatWindow.classList.contains('open') && !currentThreadId) {
+                if (!jwtToken) await fetchToken();
+
+                const recentThread = await loadRecentThreads();
+                if (recentThread && recentThread.id) {
+                    currentThreadId = recentThread.id;
+                    saveThreadId(currentThreadId);
+
+                    // Load full thread details with messages
+                    const thread = await loadThread(currentThreadId);
+                    if (thread && thread.chat && thread.chat.messages) {
+                        // Clear welcome message
+                        messages.innerHTML = '';
+
+                        // Load messages from server
+                        conversationHistory = thread.chat.messages;
+                        conversationHistory.forEach(msg => {
+                            const displayRole = msg.role === 'assistant' ? 'ai' : msg.role;
+                            addMessageToUI(msg.content, displayRole);
+                        });
+
+                        saveHistory();
+                    }
+                }
             }
         });
 
         clearBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            if (confirm('Clear conversation history?')) {
-                conversationHistory = [];
-                saveHistory();
-                clearThreadId(); // Clear thread ID
+            if (confirm('Start a new conversation?')) {
+                clearThreadId(); // Clears thread, history, and localStorage
                 messages.innerHTML = '<div class="message ai">Hello! How can I help you today?</div>';
             }
         });
