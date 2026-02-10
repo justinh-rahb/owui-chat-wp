@@ -15,28 +15,36 @@ graph TB
     subgraph "Cloudflare Edge"
         WORKER[Cloudflare Worker<br/>ai-broker]
         VALIDATE[JWT Validation<br/>jose library]
-        ENFORCE[Model Enforcement<br/>gpt-4o]
+        EXTRACT[Extract User Email<br/>from JWT payload]
+        ENFORCE[Model Enforcement<br/>gpt-4o → talos]
     end
     
     subgraph "Private Backend"
         OWUI[Open WebUI<br/>argo.oncornerstone.app]
+        HEADER[Trusted Header Auth<br/>X-Remote-User]
+        PROVISION[SSO Auto-Provision<br/>Create users on-demand]
     end
     
     UI -->|1. Fetch JWT| REST
     REST -->|Check Auth| AUTH
     AUTH -->|Authenticated| REST
-    REST -->|2. Return JWT| UI
-    UI -->|3. POST /chat/completions<br/>Authorization: Bearer JWT| WORKER
+    REST -->|2. Return JWT<br/>contains: email, name, exp| UI
+    UI -->|3a. POST /api/chats/new<br/>Authorization: Bearer JWT| WORKER
+    UI -->|3b. POST /chat/completions<br/>+ thread_id| WORKER
     WORKER --> VALIDATE
-    VALIDATE -->|Valid| ENFORCE
-    ENFORCE -->|4. Proxy Request<br/>Force model=gpt-4o| OWUI
-    OWUI -->|5. AI Response| WORKER
+    VALIDATE -->|Valid| EXTRACT
+    EXTRACT -->|email from JWT| ENFORCE
+    ENFORCE -->|4. Proxy Request<br/>X-Remote-User: email<br/>Force model=talos| HEADER
+    HEADER --> PROVISION
+    PROVISION -->|User authenticated/created| OWUI
+    OWUI -->|5. AI Response + thread_id| WORKER
     WORKER -->|6. Response + CORS| UI
     
     style UI fill:#6e8efb,color:#fff
     style WORKER fill:#f68e20,color:#fff
     style OWUI fill:#10b981,color:#fff
     style AUTH fill:#a777e3,color:#fff
+    style HEADER fill:#ef4444,color:#fff
 ```
 
 ## Data Flow
