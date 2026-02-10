@@ -1,8 +1,10 @@
 (function () {
     const SETTINGS = window.aiChatSettings;
     const STORAGE_KEY = 'ai_chat_history';
+    const THREAD_STORAGE_KEY = 'ai_chat_thread_id';
     let jwtToken = null;
     let conversationHistory = [];
+    let currentThreadId = null;
 
     // Load conversation history from localStorage
     function loadHistory() {
@@ -25,12 +27,141 @@
         }
     }
 
+    // Save thread ID to localStorage (as backup/cache)
+    function saveThreadId(threadId) {
+        try {
+            currentThreadId = threadId;
+            localStorage.setItem(THREAD_STORAGE_KEY, threadId);
+        } catch (e) {
+            console.warn('Failed to save thread ID:', e);
+        }
+    }
+
+    // Clear thread ID
+    function clearThreadId() {
+        currentThreadId = null;
+        conversationHistory = [];
+        try {
+            localStorage.removeItem(THREAD_STORAGE_KEY);
+            localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {
+            console.warn('Failed to clear thread ID:', e);
+        }
+    }
+
     async function fetchToken() {
         const response = await fetch(SETTINGS.tokenEndpoint, {
             headers: { 'X-WP-Nonce': SETTINGS.nonce }
         });
         const data = await response.json();
         jwtToken = data.token;
+    }
+
+    // Fetch recent threads from server
+    async function loadRecentThreads() {
+        if (!jwtToken) await fetchToken();
+
+        try {
+            const response = await fetch(SETTINGS.apiUrl + '/api/chats', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                console.warn('Failed to load recent threads:', response.status);
+                return null;
+            }
+
+            const threads = await response.json();
+
+            // Return most recent thread (first in array, sorted by updated_at)
+            if (threads && threads.length > 0) {
+                return threads[0];
+            }
+
+            return null;
+        } catch (error) {
+            console.warn('Error loading recent threads:', error);
+            return null;
+        }
+    }
+
+    // Load thread details from server
+    async function loadThread(threadId) {
+        if (!jwtToken) await fetchToken();
+
+        try {
+            const response = await fetch(`${SETTINGS.apiUrl}/api/chats/${threadId}`, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                console.warn('Failed to load thread:', response.status);
+                return null;
+            }
+
+            const thread = await response.json();
+            return thread;
+        } catch (error) {
+            console.warn('Error loading thread:', error);
+            return null;
+        }
+    }
+
+    // Ensure thread exists before sending message
+    async function ensureThreadExists() {
+        if (currentThreadId) {
+            return currentThreadId;
+        }
+
+        if (!jwtToken) await fetchToken();
+
+        try {
+            const response = await fetch(SETTINGS.apiUrl + '/api/chats/new', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                throw new Error('Failed to create thread');
+            }
+
+            const data = await response.json();
+            saveThreadId(data.id);
+            return data.id;
+        } catch (error) {
+            console.error('Thread creation error:', error);
+            // Continue without thread ID - fallback to old behavior
+            return null;
+        }
+    }
+
+    // Generate thread title after first exchange
+    async function generateThreadTitle(threadId) {
+        if (!jwtToken) await fetchToken();
+
+        try {
+            await fetch(`${SETTINGS.apiUrl}/api/chats/${threadId}/title`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${jwtToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+            // Title generation is fire-and-forget
+        } catch (error) {
+            console.warn('Title generation failed:', error);
+        }
     }
 
     function initHeader() {
@@ -65,24 +196,41 @@
         const messages = document.getElementById('chat-messages');
         const clearBtn = document.getElementById('clear-chat');
 
-        // Load and display conversation history
-        loadHistory();
-        conversationHistory.forEach(msg => {
-            addMessageToUI(msg.content, msg.role);
-        });
-
-        bubble.addEventListener('click', () => {
+        bubble.addEventListener('click', async () => {
             chatWindow.classList.toggle('open');
-            if (chatWindow.classList.contains('open') && !jwtToken) {
-                fetchToken();
+
+            // On first open, load recent thread from server
+            if (chatWindow.classList.contains('open') && !currentThreadId) {
+                if (!jwtToken) await fetchToken();
+
+                const recentThread = await loadRecentThreads();
+                if (recentThread && recentThread.id) {
+                    currentThreadId = recentThread.id;
+                    saveThreadId(currentThreadId);
+
+                    // Load full thread details with messages
+                    const thread = await loadThread(currentThreadId);
+                    if (thread && thread.chat && thread.chat.messages) {
+                        // Clear welcome message
+                        messages.innerHTML = '';
+
+                        // Load messages from server
+                        conversationHistory = thread.chat.messages;
+                        conversationHistory.forEach(msg => {
+                            const displayRole = msg.role === 'assistant' ? 'ai' : msg.role;
+                            addMessageToUI(msg.content, displayRole);
+                        });
+
+                        saveHistory();
+                    }
+                }
             }
         });
 
         clearBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            if (confirm('Clear conversation history?')) {
-                conversationHistory = [];
-                saveHistory();
+            if (confirm('Start a new conversation?')) {
+                clearThreadId(); // Clears thread, history, and localStorage
                 messages.innerHTML = '<div class="message ai">Hello! How can I help you today?</div>';
             }
         });
@@ -101,16 +249,26 @@
 
             if (!jwtToken) await fetchToken();
 
+            // Ensure thread exists before sending first message
+            const threadId = await ensureThreadExists();
+
             try {
+                const requestBody = {
+                    messages: conversationHistory,
+                };
+
+                // Include thread_id if we have one
+                if (threadId) {
+                    requestBody.thread_id = threadId;
+                }
+
                 const response = await fetch(SETTINGS.apiUrl + '/chat/completions', {
                     method: 'POST',
                     headers: {
                         'Authorization': `Bearer ${jwtToken}`,
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({
-                        messages: conversationHistory
-                    })
+                    body: JSON.stringify(requestBody)
                 });
 
                 removeLoadingIndicator(loadingId);
@@ -130,6 +288,11 @@
                 const data = await response.json();
                 const aiResponse = data.choices[0].message.content;
                 addMessage(aiResponse, 'assistant');
+
+                // Generate title after first exchange (2 messages total: user + assistant)
+                if (threadId && conversationHistory.length === 2) {
+                    generateThreadTitle(threadId);
+                }
             } catch (error) {
                 removeLoadingIndicator(loadingId);
                 console.error('Chat error:', error);
